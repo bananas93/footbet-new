@@ -24,38 +24,6 @@ import EditTournamentModal from './components/EditTournamentModal';
 import { Edit } from '@mui/icons-material';
 import { mapTournamentFromDb } from '../../helpers/mappers';
 
-function createData(
-  id: number,
-  name: string,
-  groupNumber: number,
-  groupMatchNumber: number,
-  knockoutRound: number,
-  type: string,
-  status: string,
-  leagues: number,
-  thirdPlaceMatch: boolean,
-  hasTable: boolean,
-  logo?: string,
-  createdAt?: string,
-  updatedAt?: string,
-) {
-  return {
-    id,
-    name,
-    groupNumber,
-    groupMatchNumber,
-    knockoutRound,
-    type,
-    status,
-    leagues,
-    thirdPlaceMatch,
-    hasTable,
-    logo,
-    createdAt,
-    updatedAt,
-  };
-}
-
 const Tournaments = () => {
   const { selected, isSelected, toggleSelection, resetSelection } = useSelection();
   const { isOpen: createModalOpen, toggle: toggleCreateModal } = useModal();
@@ -82,23 +50,8 @@ const Tournaments = () => {
 
   if (isLoading) return <div>Loading...</div>;
 
-  const rows = data.map((tournament: ITournament) =>
-    createData(
-      tournament.id,
-      tournament.name,
-      tournament.groupNumber,
-      tournament.groupMatchNumber,
-      tournament.knockoutRound,
-      tournament.type,
-      tournament.status,
-      tournament.leagues,
-      tournament.thirdPlaceMatch,
-      tournament.hasTable,
-      tournament.logo,
-      tournament.createdAt,
-      tournament.updatedAt,
-    ),
-  );
+  // The edit modal needs the whole row, so the table renders tournaments as they come.
+  const rows = data || [];
 
   return (
     <>
