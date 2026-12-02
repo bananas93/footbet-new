@@ -278,6 +278,8 @@ export const fetchFixtures = async (
 export interface SyncProbeResult {
   ok: boolean;
   role?: string;
+  roleSource?: string;
+  warning?: string | null;
   hasApiKey?: boolean;
   status?: number | null;
   message?: string;
@@ -304,7 +306,13 @@ export const probeSyncFunction = async (): Promise<SyncProbeResult> => {
     };
   }
 
-  return { ok: true, role: data?.role, hasApiKey: !!data?.hasApiKey };
+  return {
+    ok: true,
+    role: data?.role,
+    roleSource: data?.roleSource,
+    warning: data?.warning || null,
+    hasApiKey: !!data?.hasApiKey,
+  };
 };
 
 // One request returns the whole league season, which is the only affordable way to

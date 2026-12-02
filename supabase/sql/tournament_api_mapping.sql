@@ -12,3 +12,8 @@ COMMENT ON COLUMN public.tournaments.api_league_id IS 'API-Football league id, f
 COMMENT ON COLUMN public.tournaments.api_season IS 'API-Football season, the starting year, for example 2026';
 
 CREATE INDEX IF NOT EXISTS matches_api_fixture_id_idx ON public.matches(api_fixture_id);
+
+-- The football-sync edge function reads profiles.role with the service role key.
+-- Projects where that grant was revoked answer "permission denied for table profiles".
+-- This restores the Supabase default for that one table.
+GRANT SELECT ON TABLE public.profiles TO service_role;

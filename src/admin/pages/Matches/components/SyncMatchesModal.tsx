@@ -302,11 +302,13 @@ const SyncMatchesModal: FC<Props> = ({
       const probe = await probeSyncFunction();
 
       if (probe.ok) {
+        const base = probe.hasApiKey
+          ? `Доступ є, роль "${probe.role}", ключ API заданий`
+          : `Доступ є, роль "${probe.role}", але ключ API-Football не заданий у секретах функції`;
+
         setProbeMessage({
           severity: probe.hasApiKey ? 'success' : 'error',
-          text: probe.hasApiKey
-            ? `Доступ є, роль "${probe.role}", ключ API заданий`
-            : `Доступ є, роль "${probe.role}", але ключ API-Football не заданий у секретах функції`,
+          text: probe.warning ? `${base}. ${probe.warning}` : base,
         });
         return;
       }

@@ -157,28 +157,50 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'Unauthorized' }, 401);
   }
 
-  // Role check runs with the service role so it cannot be bypassed by RLS tricks.
+  // Preferred: read the role with the service role, which the caller cannot influence.
+  // Some projects do not grant service_role on public.profiles, and there the function
+  // falls back to the caller's own row through RLS, the same read the admin UI does.
   const adminClient = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
-  const { data: profile, error: profileError } = await adminClient
+
+  const serviceLookup = await adminClient
     .from('profiles')
     .select('role')
     .eq('id', userData.user.id)
     .maybeSingle();
 
-  // A failed lookup is a server problem, not a permission one. Keeping them apart
-  // is what makes a 403 actually diagnosable.
-  if (profileError) {
-    return jsonResponse({ error: `Profile lookup failed: ${profileError.message}` }, 500);
-  }
+  let profileRole: string | null = serviceLookup.data?.role ?? null;
+  let roleSource = 'service_role';
+  let roleWarning: string | null = null;
 
-  if (!profile) {
+  if (serviceLookup.error) {
+    const selfLookup = await callerClient
+      .from('profiles')
+      .select('role')
+      .eq('id', userData.user.id)
+      .maybeSingle();
+
+    if (selfLookup.error) {
+      return jsonResponse(
+        { error: `Profile lookup failed: ${serviceLookup.error.message}; self read: ${selfLookup.error.message}` },
+        500,
+      );
+    }
+
+    profileRole = selfLookup.data?.role ?? null;
+    roleSource = 'caller';
+    roleWarning = `service_role cannot read profiles (${serviceLookup.error.message}), role was read with the caller's own grants`;
+  } else if (!serviceLookup.data) {
     return jsonResponse({ error: 'No profiles row for the current user' }, 403);
   }
 
-  const role = String(profile.role || '').trim().toLowerCase();
+  if (profileRole === null) {
+    return jsonResponse({ error: 'No profiles row for the current user' }, 403);
+  }
+
+  const role = String(profileRole).trim().toLowerCase();
 
   if (role !== 'admin') {
-    return jsonResponse({ error: `Role "${profile.role ?? 'null'}" is not allowed` }, 403);
+    return jsonResponse({ error: `Role "${profileRole}" is not allowed` }, 403);
   }
 
   let payload: { fixtureIds?: unknown; leagueId?: unknown; season?: unknown; probe?: unknown };
@@ -190,7 +212,13 @@ Deno.serve(async (req: Request) => {
 
   // Access check that costs no API-Football quota.
   if (payload.probe === true) {
-    return jsonResponse({ ok: true, role: profile.role, hasApiKey: !!resolveApiKey() });
+    return jsonResponse({
+      ok: true,
+      role: profileRole,
+      roleSource,
+      warning: roleWarning,
+      hasApiKey: !!resolveApiKey(),
+    });
   }
 
   const leagueId = Number(payload.leagueId);

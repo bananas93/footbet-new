@@ -110,7 +110,8 @@ which returns right after the role check and costs no API quota. What the answer
 | --- | --- |
 | `Role "<x>" is not allowed` | that account's `profiles.role` is not `admin` |
 | `No profiles row for the current user` | the signed in auth user has no row in `profiles` |
-| `Profile lookup failed: ...` (500) | the function's service role key cannot read `profiles` |
+| `permission denied for table profiles` in the warning | `service_role` has no `SELECT` on `public.profiles`. Run the `GRANT` at the end of `supabase/sql/tournament_api_mapping.sql`. Until then the function reads the role with the caller's own grants |
+| `Profile lookup failed: ...` (500) | neither the service role nor the caller can read `profiles` |
 | `Edge function football-sync не знайдена` (404) | not deployed, or deployed under another name |
 | ok, but no API key | the API-Football secret is missing from the function's secrets |
 
