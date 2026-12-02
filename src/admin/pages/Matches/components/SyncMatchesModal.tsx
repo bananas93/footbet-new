@@ -34,6 +34,7 @@ import {
   SyncProgress,
   SyncResultItem,
   UnlinkedTeam,
+  probeSyncFunction,
   saveTeamLinks,
   syncMatches,
   syncTournament,
@@ -129,6 +130,8 @@ const SyncMatchesModal: FC<Props> = ({
   const [unlinkedTeams, setUnlinkedTeams] = useState<UnlinkedTeam[]>([]);
   const [teamChoices, setTeamChoices] = useState<Record<number, number>>({});
   const [isSavingLinks, setIsSavingLinks] = useState(false);
+  const [isProbing, setIsProbing] = useState(false);
+  const [probeMessage, setProbeMessage] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
 
   const toggleOption = (key: keyof SyncOptions) => {
     setOptions((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -291,6 +294,34 @@ const SyncMatchesModal: FC<Props> = ({
     }
   };
 
+  const handleProbe = async () => {
+    setIsProbing(true);
+    setProbeMessage(null);
+
+    try {
+      const probe = await probeSyncFunction();
+
+      if (probe.ok) {
+        setProbeMessage({
+          severity: probe.hasApiKey ? 'success' : 'error',
+          text: probe.hasApiKey
+            ? `Доступ є, роль "${probe.role}", ключ API заданий`
+            : `Доступ є, роль "${probe.role}", але ключ API-Football не заданий у секретах функції`,
+        });
+        return;
+      }
+
+      setProbeMessage({
+        severity: 'error',
+        text: `${probe.status ? `${probe.status}: ` : ''}${probe.message || 'Невідома помилка'}`,
+      });
+    } catch (error: any) {
+      setProbeMessage({ severity: 'error', text: error?.message || 'Не вдалося перевірити доступ' });
+    } finally {
+      setIsProbing(false);
+    }
+  };
+
   const progressValue = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
 
   const summaryCounts = useMemo(() => {
@@ -359,6 +390,21 @@ const SyncMatchesModal: FC<Props> = ({
         {previewCount !== null && previewCount > LARGE_BATCH_WARNING && (
           <Alert severity="info" sx={{ mt: 1 }}>
             Безкоштовний тариф API-Football це 100 запитів на добу, лічильник обнуляється о 00:00 UTC.
+          </Alert>
+        )}
+
+        <Box mt={1}>
+          <Button size="small" variant="text" onClick={handleProbe} disabled={isProbing || isRunning}>
+            {isProbing ? 'Перевірка...' : 'Перевірити доступ до функції'}
+          </Button>
+          <Typography variant="caption" color="text.secondary" display="block">
+            Не витрачає запити до API-Football
+          </Typography>
+        </Box>
+
+        {probeMessage && (
+          <Alert severity={probeMessage.severity} sx={{ mt: 1 }}>
+            {probeMessage.text}
           </Alert>
         )}
 

@@ -275,6 +275,38 @@ export const fetchFixtures = async (
   return { fixtures, errors, usedFallback: true, quota: null };
 };
 
+export interface SyncProbeResult {
+  ok: boolean;
+  role?: string;
+  hasApiKey?: boolean;
+  status?: number | null;
+  message?: string;
+}
+
+// Costs no API-Football quota: it stops right after the role check.
+export const probeSyncFunction = async (): Promise<SyncProbeResult> => {
+  const accessToken = await getAccessToken();
+
+  const { data, error } = await supabase.functions.invoke(SYNC_FUNCTION_NAME, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: { probe: true },
+  });
+
+  if (error) {
+    const status = resolveFunctionErrorStatus(error);
+    return {
+      ok: false,
+      status,
+      message:
+        status === 404
+          ? 'Edge function football-sync не знайдена. Перевір назву і деплой'
+          : await readFunctionErrorMessage(error),
+    };
+  }
+
+  return { ok: true, role: data?.role, hasApiKey: !!data?.hasApiKey };
+};
+
 // One request returns the whole league season, which is the only affordable way to
 // sync a 380-match championship on the free API-Football plan.
 export const fetchLeagueFixtures = async (

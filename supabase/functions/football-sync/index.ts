@@ -163,17 +163,34 @@ Deno.serve(async (req: Request) => {
     .from('profiles')
     .select('role')
     .eq('id', userData.user.id)
-    .single();
+    .maybeSingle();
 
-  if (profileError || profile?.role !== 'admin') {
-    return jsonResponse({ error: 'Forbidden' }, 403);
+  // A failed lookup is a server problem, not a permission one. Keeping them apart
+  // is what makes a 403 actually diagnosable.
+  if (profileError) {
+    return jsonResponse({ error: `Profile lookup failed: ${profileError.message}` }, 500);
   }
 
-  let payload: { fixtureIds?: unknown; leagueId?: unknown; season?: unknown };
+  if (!profile) {
+    return jsonResponse({ error: 'No profiles row for the current user' }, 403);
+  }
+
+  const role = String(profile.role || '').trim().toLowerCase();
+
+  if (role !== 'admin') {
+    return jsonResponse({ error: `Role "${profile.role ?? 'null'}" is not allowed` }, 403);
+  }
+
+  let payload: { fixtureIds?: unknown; leagueId?: unknown; season?: unknown; probe?: unknown };
   try {
     payload = await req.json();
   } catch {
     return jsonResponse({ error: 'Invalid JSON body' }, 400);
+  }
+
+  // Access check that costs no API-Football quota.
+  if (payload.probe === true) {
+    return jsonResponse({ ok: true, role: profile.role, hasApiKey: !!resolveApiKey() });
   }
 
   const leagueId = Number(payload.leagueId);

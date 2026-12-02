@@ -100,8 +100,19 @@ all day. Avoid the fallback path on large scopes, that is what empties the daily
 ## Access control
 
 `football-sync` is admin-only: it reads the caller's JWT, then checks `profiles.role = 'admin'` with the
-service role key. Anyone else gets `403`. The function only reads from API-Football, it never writes to the
-database, so a bug there cannot corrupt match data.
+service role key. The function only reads from API-Football, it never writes to the database, so a bug
+there cannot corrupt match data.
+
+The dialog has a **Перевірити доступ до функції** button. It calls the function with `{ probe: true }`,
+which returns right after the role check and costs no API quota. What the answers mean:
+
+| Answer | Cause |
+| --- | --- |
+| `Role "<x>" is not allowed` | that account's `profiles.role` is not `admin` |
+| `No profiles row for the current user` | the signed in auth user has no row in `profiles` |
+| `Profile lookup failed: ...` (500) | the function's service role key cannot read `profiles` |
+| `Edge function football-sync не знайдена` (404) | not deployed, or deployed under another name |
+| ok, but no API key | the API-Football secret is missing from the function's secrets |
 
 ## Until the function is deployed
 
