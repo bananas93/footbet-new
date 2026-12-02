@@ -33,6 +33,7 @@ import { Edit } from '@mui/icons-material';
 import { ITeam } from '../../interfaces/team';
 import { mapMatchFromDb, mapTournamentOptionFromDb } from '../../helpers/mappers';
 import ImportMatchesModal from './components/ImportMatchesModal';
+import SyncMatchesModal from './components/SyncMatchesModal';
 import { getLeagueLabel } from '../../helpers/league';
 
 const PAGE_SIZE = 50;
@@ -85,6 +86,7 @@ const Matches = () => {
     modalData: editModalData,
   } = useModal<IMatch>();
   const { isOpen: importModalOpen, toggle: toggleImportModal } = useModal();
+  const { isOpen: syncModalOpen, toggle: toggleSyncModal } = useModal();
 
   const { isLoading, data } = useQuery({
     queryKey: ['matches', tournament, status, page],
@@ -234,6 +236,9 @@ const Matches = () => {
         <Button onClick={toggleImportModal} size="small" variant="outlined">
           Імпорт CSV
         </Button>
+        <Button onClick={toggleSyncModal} size="small" variant="outlined" color="secondary">
+          Синхронізувати з API
+        </Button>
         {selected.length > 0 && (
           <Button variant="contained" size="small" onClick={toggleDeleteModal} color="error">
             Видалити матч
@@ -330,6 +335,16 @@ const Matches = () => {
         />
       )}
       {importModalOpen && <ImportMatchesModal isOpen={importModalOpen} onClose={toggleImportModal} tournaments={tournaments} />}
+      {syncModalOpen && (
+        <SyncMatchesModal
+          isOpen={syncModalOpen}
+          onClose={toggleSyncModal}
+          pageMatches={data?.matches || []}
+          selectedIds={selected}
+          tournamentFilter={tournament}
+          statusFilter={status}
+        />
+      )}
     </>
   );
 };
