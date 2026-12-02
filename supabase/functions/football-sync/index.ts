@@ -1,7 +1,9 @@
 // Admin-only batch fixture reader for the matches sync button in the admin panel.
 //
-// Input:  { fixtureIds: number[] }           (max 100 per call)
-// Output: { fixtures: ApiFixture[], errors: string[] }
+// Input (one of):
+//   { leagueId: number, season: number }   whole league season in ONE upstream request
+//   { fixtureIds: number[] }               up to 100 ids, 20 per upstream request
+// Output: { fixtures: ApiFixture[], errors: string[], quota, quotaExhausted }
 //
 // The function only READS from API-Football and returns raw fixture objects.
 // All business logic (what to update, how to map statuses) stays in the admin
@@ -66,6 +68,62 @@ const chunk = <T>(items: T[], size: number): T[][] => {
   return result;
 };
 
+interface QuotaInfo {
+  dayLimit: number | null;
+  dayRemaining: number | null;
+  minuteRemaining: number | null;
+}
+
+const readNumberHeader = (headers: Headers, name: string): number | null => {
+  const raw = headers.get(name);
+  if (raw === null) {
+    return null;
+  }
+
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+};
+
+// API-Football reports both counters on every response.
+const readQuota = (headers: Headers): QuotaInfo => ({
+  dayLimit: readNumberHeader(headers, 'x-ratelimit-requests-limit'),
+  dayRemaining: readNumberHeader(headers, 'x-ratelimit-requests-remaining'),
+  minuteRemaining: readNumberHeader(headers, 'x-ratelimit-remaining'),
+});
+
+const normalizeApiErrors = (value: unknown): string[] => {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item)).filter(Boolean);
+  }
+
+  if (value && typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>).map(([key, item]) => `${key}: ${String(item)}`);
+  }
+
+  return [];
+};
+
+const QUOTA_ERROR_PATTERN = /limit|upgrade|subscription|plan|quota/i;
+
+const isQuotaError = (message: string) => QUOTA_ERROR_PATTERN.test(message);
+
+// A full league season is ~380 fixtures. Only the fields the sync actually reads are
+// returned, which keeps the response around 10% of the raw payload.
+const trimFixture = (fixture: any) => ({
+  fixture: {
+    id: fixture?.fixture?.id,
+    date: fixture?.fixture?.date,
+    status: { short: fixture?.fixture?.status?.short },
+  },
+  league: { round: fixture?.league?.round },
+  teams: {
+    home: { id: fixture?.teams?.home?.id, name: fixture?.teams?.home?.name },
+    away: { id: fixture?.teams?.away?.id, name: fixture?.teams?.away?.name },
+  },
+  goals: { home: fixture?.goals?.home ?? null, away: fixture?.goals?.away ?? null },
+  score: { fulltime: fixture?.score?.fulltime ?? null },
+});
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -111,12 +169,16 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'Forbidden' }, 403);
   }
 
-  let payload: { fixtureIds?: unknown };
+  let payload: { fixtureIds?: unknown; leagueId?: unknown; season?: unknown };
   try {
     payload = await req.json();
   } catch {
     return jsonResponse({ error: 'Invalid JSON body' }, 400);
   }
+
+  const leagueId = Number(payload.leagueId);
+  const season = Number(payload.season);
+  const isLeagueMode = Number.isInteger(leagueId) && leagueId > 0 && Number.isInteger(season) && season > 0;
 
   const rawIds = Array.isArray(payload.fixtureIds) ? payload.fixtureIds : [];
   const fixtureIds = Array.from(
@@ -127,11 +189,11 @@ Deno.serve(async (req: Request) => {
     ),
   );
 
-  if (!fixtureIds.length) {
-    return jsonResponse({ error: 'fixtureIds is required' }, 400);
+  if (!isLeagueMode && !fixtureIds.length) {
+    return jsonResponse({ error: 'Either leagueId + season, or fixtureIds, is required' }, 400);
   }
 
-  if (fixtureIds.length > MAX_FIXTURE_IDS) {
+  if (!isLeagueMode && fixtureIds.length > MAX_FIXTURE_IDS) {
     return jsonResponse({ error: `Too many fixtureIds, max ${MAX_FIXTURE_IDS} per call` }, 400);
   }
 
@@ -148,33 +210,52 @@ Deno.serve(async (req: Request) => {
 
   const fixtures: unknown[] = [];
   const errors: string[] = [];
+  let quota: QuotaInfo | null = null;
+  let quotaExhausted = false;
 
-  for (const ids of chunk(fixtureIds, CHUNK_SIZE)) {
-    const url = `${baseUrl}/fixtures?ids=${ids.join('-')}`;
+  const requests = isLeagueMode
+    ? [{ url: `${baseUrl}/fixtures?league=${leagueId}&season=${season}`, label: `league ${leagueId}/${season}` }]
+    : chunk(fixtureIds, CHUNK_SIZE).map((ids) => ({
+        url: `${baseUrl}/fixtures?ids=${ids.join('-')}`,
+        label: `ids ${ids.join(',')}`,
+      }));
 
+  for (const { url, label } of requests) {
     try {
       const response = await fetch(url, { headers: apiHeaders });
+      quota = readQuota(response.headers);
+
+      // Stop the whole run on a quota wall: the remaining chunks would only burn retries.
+      if (response.status === 429) {
+        errors.push('API-Football request limit reached (429)');
+        quotaExhausted = true;
+        break;
+      }
 
       if (!response.ok) {
-        errors.push(`API-Football ${response.status} for ids ${ids.join(',')}`);
+        errors.push(`API-Football ${response.status} for ${label}`);
         continue;
       }
 
       const json = await response.json();
+      const apiErrors = normalizeApiErrors(json?.errors);
 
-      if (Array.isArray(json?.errors) && json.errors.length) {
-        errors.push(json.errors.join('; '));
-      } else if (json?.errors && typeof json.errors === 'object' && Object.keys(json.errors).length) {
-        errors.push(Object.values(json.errors).join('; '));
+      if (apiErrors.length) {
+        errors.push(...apiErrors);
+
+        if (apiErrors.some(isQuotaError)) {
+          quotaExhausted = true;
+          break;
+        }
       }
 
       if (Array.isArray(json?.response)) {
-        fixtures.push(...json.response);
+        fixtures.push(...json.response.map(trimFixture));
       }
     } catch (error) {
-      errors.push(`Request failed for ids ${ids.join(',')}: ${(error as Error).message}`);
+      errors.push(`Request failed for ${label}: ${(error as Error).message}`);
     }
   }
 
-  return jsonResponse({ fixtures, errors });
+  return jsonResponse({ fixtures, errors, quota, quotaExhausted });
 });

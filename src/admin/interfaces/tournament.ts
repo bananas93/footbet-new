@@ -1,6 +1,8 @@
 export interface ITournament {
   id: number;
   name: string;
+  apiLeagueId?: number;
+  apiSeason?: number;
   groupNumber: number;
   groupMatchNumber: number;
   leagues: number;

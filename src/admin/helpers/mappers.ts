@@ -16,6 +16,8 @@ export interface IAdminRoom {
 export interface ITournamentOption {
   id: number;
   name: string;
+  apiLeagueId?: number;
+  apiSeason?: number;
   type: ITournament['type'];
   leagues: number;
   isNationsLeague: boolean;
@@ -35,6 +37,8 @@ export const mapTeamFromDb = (team: any): ITeam => ({
 export const mapTournamentFromDb = (tournament: any): ITournament => ({
   id: tournament.id,
   name: tournament.name,
+  apiLeagueId: tournament.api_league_id || undefined,
+  apiSeason: tournament.api_season || undefined,
   groupNumber: tournament.group_number,
   groupMatchNumber: tournament.group_match_number,
   leagues: tournament.leagues,
@@ -57,6 +61,8 @@ export const mapTournamentFromDb = (tournament: any): ITournament => ({
 export const mapTournamentOptionFromDb = (tournament: any): ITournamentOption => ({
   id: tournament.id,
   name: tournament.name,
+  apiLeagueId: tournament.api_league_id || undefined,
+  apiSeason: tournament.api_season || undefined,
   type: tournament.type,
   leagues: tournament.leagues,
   isNationsLeague: !!tournament.is_nations_league,
@@ -86,8 +92,8 @@ export const mapMatchFromDb = (match: any): IMatch => ({
   awayScore: match.away_score,
   matchDate: match.match_date,
   tournament: match.tournament,
-  homeTeam: match.homeTeam,
-  awayTeam: match.awayTeam,
+  homeTeam: match.homeTeam ? mapTeamFromDb(match.homeTeam) : match.homeTeam,
+  awayTeam: match.awayTeam ? mapTeamFromDb(match.awayTeam) : match.awayTeam,
 });
 
 export const mapPredictFromDb = (predict: any): IPredict => ({

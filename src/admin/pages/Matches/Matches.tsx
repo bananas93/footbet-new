@@ -139,7 +139,7 @@ const Matches = () => {
   const getTournamentType = async () => {
     const { data, error } = await supabase
       .from('tournaments')
-      .select('id, name, type, leagues')
+      .select('id, name, type, leagues, api_league_id, api_season')
       .order('created_at', { ascending: false });
 
     if (!error) {
@@ -343,6 +343,7 @@ const Matches = () => {
           selectedIds={selected}
           tournamentFilter={tournament}
           statusFilter={status}
+          tournaments={tournaments}
         />
       )}
     </>

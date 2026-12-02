@@ -6,22 +6,39 @@ The admin panel can pull kickoff times and scores from API-Football instead of t
 
 Admin → Матчі → **Синхронізувати з API**.
 
-The dialog lets you choose:
+Scopes in the dialog:
 
-- scope: selected rows, current page, or every match under the active filters
-- what to update: kickoff date/time, score and status
-- whether to skip matches already marked `Finished` in the DB
-- whether to send a push notification when a score changes
+- **Весь турнір**: pulls the whole league season in ONE API request and fills `api_fixture_id` itself.
+  Needs `api_league_id` and `api_season` on the tournament. This is the scope to use for a 380-match league.
+- selected rows, current page, or every match under the active filters: these only touch matches that
+  already have `api_fixture_id`, and cost one API request per 20 matches.
 
-Matches are matched by `matches.api_fixture_id`. Rows without that ID are skipped and reported.
+Other switches: what to update (date, score and status), whether to leave matches already marked
+`Finished` alone, and whether to push a notification when a score changes.
+
+## Linking a championship without typing 380 ids
+
+1. Tournaments → edit the tournament → fill **API-Football League ID** and **сезон**
+   (39 and 2026 for the Premier League, for example). SQL for the two columns:
+   `supabase/sql/tournament_api_mapping.sql`.
+2. Matches → filter by that tournament → Синхронізувати з API → scope **Весь турнір**.
+3. The run pulls every fixture of the season and links each local match by its team pair, writing
+   `api_fixture_id` into the matches table.
+4. Teams are linked first, by `teams.api_team_id` when it is set, otherwise by normalized name. Teams
+   that stay unlinked (Ukrainian names will not match English ones) are listed in the dialog with a
+   dropdown of the league's API teams. Pick each one, save, re-run. That is a one time job per league:
+   about 20 teams instead of 380 matches.
+
+After that every later sync of that tournament is a single API request.
 
 ## How data flows
 
-1. The admin client collects the fixture IDs for the chosen matches.
-2. Fixtures are fetched through a Supabase Edge Function, so the API key never reaches the browser.
-   - Preferred: `football-sync` — one call for up to 100 fixtures (20 per upstream API request).
-   - Fallback: `football-details` — one call per match. Used automatically when `football-sync` is not
-     deployed. It works, but it is slower and burns more API quota, and the dialog warns about it.
+1. The admin client decides what to ask for: a whole league season, or a list of fixture IDs.
+2. Data is fetched through a Supabase Edge Function, so the API key never reaches the browser.
+   - `football-sync`, league mode: `/fixtures?league=X&season=Y`, one upstream request for the season.
+   - `football-sync`, ids mode: up to 100 fixtures per call, 20 per upstream request.
+   - Fallback `football-details`: one call per match, used only in the id-based scopes when
+     `football-sync` is not deployed. Slower and far more expensive, and the dialog warns about it.
 3. The client applies the sync rules and writes `match_date`, `status`, `home_score`, `away_score`
    through the normal `matches` update path (same columns the manual edit form writes), so prediction
    points are recalculated exactly as they are after a manual score edit.
@@ -64,6 +81,22 @@ RapidAPI, the request is sent with `x-rapidapi-key` / `x-rapidapi-host` headers 
 
 `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are injected by Supabase automatically.
 
+## Request budget
+
+The free API-Football plan allows 100 requests a day, reset at 00:00 UTC, and 10 per minute. Every
+response carries the counters, and the dialog shows what is left after each run.
+
+What things cost:
+
+| Action | Requests |
+| --- | --- |
+| Sync a whole tournament, any size | 1 |
+| Sync 20 matches by fixture id | 1 |
+| Sync 20 matches through the `football-details` fallback | up to 80 |
+
+Three championships synced together cost 3 requests, so the free plan covers a sync every 45 minutes
+all day. Avoid the fallback path on large scopes, that is what empties the daily quota.
+
 ## Access control
 
 `football-sync` is admin-only: it reads the caller's JWT, then checks `profiles.role = 'admin'` with the
@@ -72,5 +105,5 @@ database, so a bug there cannot corrupt match data.
 
 ## Until the function is deployed
 
-The button already works through the `football-details` fallback. Deploy `football-sync` when you want the
-batched, cheaper path.
+The id-based scopes work through the `football-details` fallback. Tournament sync needs `football-sync`,
+because only that function has the league mode.

@@ -45,6 +45,8 @@ const EditTournamentModal: React.FC<EditTournamentModalProps> = ({ tournament, i
           third_place_match: isNationsLeague ? true : !!formData.thirdPlaceMatch,
           has_table: !!formData.hasTable,
           leagues: isNationsLeague ? 4 : Number(formData.leagues || 1),
+          api_league_id: formData.apiLeagueId ? Number(formData.apiLeagueId) : null,
+          api_season: formData.apiSeason ? Number(formData.apiSeason) : null,
           logo,
         })
         .eq('id', tournament.id);
@@ -104,6 +106,32 @@ const EditTournamentModal: React.FC<EditTournamentModalProps> = ({ tournament, i
             <MenuItem value="club">Клубний</MenuItem>
             <MenuItem value="national">Збірні</MenuItem>
           </Select>
+        </FormControl>
+        <FormControl fullWidth margin="dense">
+          <TextField
+            margin="dense"
+            id="apiLeagueId"
+            name="apiLeagueId"
+            label="API-Football League ID (опціонально)"
+            type="number"
+            fullWidth
+            variant="outlined"
+            defaultValue={tournament.apiLeagueId || ''}
+            helperText="Потрібен, щоб синхронізувати весь турнір одним запитом. Наприклад, 39 для АПЛ"
+          />
+        </FormControl>
+        <FormControl fullWidth margin="dense">
+          <TextField
+            margin="dense"
+            id="apiSeason"
+            name="apiSeason"
+            label="API-Football сезон (опціонально)"
+            type="number"
+            fullWidth
+            variant="outlined"
+            defaultValue={tournament.apiSeason || ''}
+            helperText="Рік початку сезону, наприклад 2026"
+          />
         </FormControl>
 
         <FormControl fullWidth margin="dense">
